@@ -1,0 +1,490 @@
+---
+title: "Le travail est-il rémunérateur?"
+format: html
+editor: visual
+---
+
+```{r}
+library(ofce)
+ofce::init_qmd()
+library(ggiraph)
+library(RColorBrewer)
+library(viridis)
+library(ggsci)
+library(quarto)
+library(readxl)
+library(glue)
+library(rsdmx) 
+library(gganimate)
+library(tidyverse)
+library(ggplot2)
+library(gganimate)
+library(ggtext)
+
+if(knitr::is_html_output()) 
+  update_theme(text = element_text(size = 10)) else  
+    update_theme(text = element_text(size = 8))
+```
+
+```{r}
+
+#| label: fig-nivvie
+#| fig-cap: Niveau de vie et risque de pauvreté monétaire selon le salaire et la configuration familiale
+#| fig-asp: 0.7
+
+
+seuilpm=1312
+
+castyp <- readxl::read_xlsx("data/Sofi2026_cas_types_smic.xlsx", sheet = "TGE")
+
+base<-castyp %>% 
+  mutate(
+    cas = case_when(isocou=="isolé" ~ "Isolé",
+                    isocou=="couple" & actconj=="Inactif" ~ "conjoint sans revenu",
+                    isocou=="couple" & actconj=="1 smic" ~ "conjoint au Smic",
+                    isocou=="couple" & actconj=="Chômeur" ~ "conjoint au chômage", 
+                    TRUE ~ "autre"),
+    emp=case_when(
+      Salaire==0 ~ "Sans emploi",
+      Salaire==699.35 ~ "Emploi à mi-temps au Smic",
+      Salaire==1398.70 ~ "Emploi à temps plein au Smic",
+      TRUE~"autre"),
+    NVIESSPA=(RDISP-PA)/(RDISP/NVIE)
+  ) %>% 
+  filter(cas != "autre" & nbenf<3 & emp !="autre") %>% 
+  select(cas, nbenf, NVIE,NVIESSPA,emp)
+
+base$emp <- factor(base$emp, levels = c("Sans emploi", "Emploi à mi-temps au Smic", "Emploi à temps plein au Smic"))
+
+base$cas <- factor(base$cas, levels = c("Isolé", "conjoint sans revenu", "conjoint au Smic","conjoint au chômage"))
+
+base$nbenf <- factor(base$nbenf, levels = c("0", "1", "2")) 
+
+seuils <- data.frame(
+  seuil = c(seuilpm, seuilpm*4/6),
+  type = c("Seuil de pauvreté monétaire (60 %)", "Seuil de grande pauvreté monétaire (40 %)")
+)
+
+base_long <- base %>%
+  select(nbenf, emp, cas, NVIE, NVIESSPA) %>%
+  pivot_longer(cols = c(NVIE, NVIESSPA),
+               names_to = "prime_activite",
+               values_to = "montant") %>%
+  mutate(prime_activite = ifelse(prime_activite == "NVIE", "Avec \nprime d'activité", "Sans \nprime d'activité"))
+
+graph_pm<-ggplot() +
+  geom_point_interactive(
+    data = base_long, aes(x =nbenf, y = round(montant,0), 
+                          colour = emp, 
+                          tooltip=paste("Niveau de vie :",round(montant,0), "€")), 
+    size = 1.5
+  )+
+  facet_wrap(~cas, nrow = 1) +
+  geom_hline(data = seuils, aes(yintercept = seuil, linetype = type),
+             color = "grey40", linewidth = 0.5) +
+  scale_y_continuous(limits = c(0, 2500)) +
+  scale_linetype_manual(
+    name = "", 
+    values = c("Seuil de pauvreté monétaire (60 %)" = "solid", 
+               "Seuil de grande pauvreté monétaire (40 %)" = "dashed")
+  ) +
+  labs(color = "Statut d'emploi",
+       linetype = "Seuils") +
+  facet_grid(prime_activite ~ cas)+
+  guides(x = guide_axis(n.dodge=1), color = guide_legend(title = NULL)) +
+  theme(
+    legend.position = "bottom",
+    plot.caption = element_marquee(margin = margin(t=9)),
+    panel.border = element_rect(colour = "grey", fill="transparent", linetype="solid", linewidth = 0.2),
+  ) +
+  xlab("Nombre d'enfants")+ylab(NULL)+
+  ofce_caption(source ="législation avril 2024, maquette Sofi https://github.com/murielpucci/SOFI")
+
+
+girafy(graph_pm)
+```
+
+```{r}
+
+seuilpm <- 1312
+
+castyp <- readxl::read_xlsx("data/Sofi2026_cas_types_smic.xlsx", sheet = "TGE")
+
+base <- castyp %>%
+  mutate(
+    cas = case_when(
+      isocou == "isolé" ~ "Isolé",
+      isocou == "couple" & actconj == "Inactif" ~ "Conjoint sans revenu",
+      isocou == "couple" & actconj == "1 smic" ~ "Conjoint au Smic",
+      isocou == "couple" & actconj == "Chômeur" ~ "Conjoint au chômage",
+      TRUE ~ "autre"
+    ),
+    emp = case_when(
+      Salaire == 0 ~ "Sans emploi",
+      Salaire == 721.555 ~ "Mi-temps au Smic",
+      Salaire == 1443.11 ~ "Temps plein au Smic",
+      TRUE ~ "autre"
+    )
+  ) %>%
+  filter(cas != "autre" & nbenf < 3 & emp != "autre") %>%
+  select(cas, nbenf, NVIE, emp)
+
+base$emp <- factor(base$emp, levels = c("Sans emploi", "Mi-temps au Smic", "Temps plein au Smic"))
+base$cas <- factor(base$cas, levels = c("Isolé", "Conjoint sans revenu", "Conjoint au Smic", "Conjoint au chômage"))
+base$nbenf <- factor(base$nbenf, levels = c("0", "1", "2"))
+
+# Label pour l'axe X : configuration familiale = cas x nbenf
+base <- base %>%
+  mutate(config = paste0(
+    case_when(
+      cas == "Isolé"                ~ "Isolé",
+      cas == "Conjoint sans revenu" ~ "Conjoint\nsans revenu",
+      cas == "Conjoint au Smic"     ~ "Conjoint\nau Smic",
+      cas == "Conjoint au chômage"  ~ "Conjoint\nau chômage"
+    ),
+    "\n", nbenf, " enf."
+  ))
+
+base$config <- factor(base$config, levels = unique(base$config[order(base$cas, base$nbenf)]))
+
+seuils <- data.frame(
+  seuil = c(seuilpm, seuilpm * 4 / 6),
+  type  = c("Seuil de pauvreté (60 %)", "Seuil de grande pauvreté (40 %)")
+)
+
+# Palette harmonieuse (bleu-vert / orange / violet)
+couleurs <- c(
+  "Gain temps plein" = "#6DBF82",
+  "Gain mi-temps"    = "#4C9BE8",
+  "Sans emploi"      = "#F4845F"
+)
+
+separateurs <- data.frame(x = c(3.5, 6.5, 9.5))
+
+graph_pm <- ggplot() +
+  geom_vline(
+    data = separateurs,
+    aes(xintercept = x),
+    linetype = "dashed", color = "grey60", linewidth = 0.4
+  ) +
+  geom_col_interactive(
+    data = base,
+    aes(
+      x       = config,
+      y       = round(NVIE, 0),
+      fill    = emp,
+      tooltip = paste0("<b>", emp, "</b><br>",
+                       "Niveau de vie : ", round(NVIE, 0), " €<br>",
+                       "Enfants : ", nbenf),
+      data_id = paste(config, emp)
+    ),
+    position = "dodge",
+    width    = 0.7
+  ) +
+  geom_hline(
+    data = seuils,
+    aes(yintercept = seuil, linetype = type),
+    color = "grey40", linewidth = 0.5
+  ) +
+  scale_fill_manual(values = couleurs, name = NULL) +
+  scale_linetype_manual(
+    name   = NULL,
+    values = c("Seuil de pauvreté (60 %)" = "solid",
+               "Seuil de grande pauvreté (40 %)" = "dashed")
+  ) +
+  scale_y_continuous(limits = c(0, 2500)) +
+  scale_x_discrete(guide = guide_axis(n.dodge = 2)) + 
+  labs(
+    x = NULL, y = NULL,
+    caption = "Source : législation avril 2026, maquette Sofi"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x     = element_text(size = 7.5),
+    legend.position = "bottom",
+    panel.border    = element_rect(colour = "grey", fill = "transparent",
+                                   linetype = "solid", linewidth = 0.2)
+  )
+
+girafy(graph_pm)
+graph_pm
+```
+
+```{r}
+
+base_anim <- base %>%
+  pivot_wider(names_from = emp, values_from = NVIE) %>%
+  rename(
+    nvie_0 = `Sans emploi`,
+    nvie_mi = `Mi-temps au Smic`,
+    nvie_ft = `Temps plein au Smic`
+  ) %>%
+  mutate(
+    gain_mi = nvie_mi - nvie_0,
+    gain_ft = nvie_ft - nvie_mi
+  ) %>%
+  # Créer les 3 étapes
+  crossing(etape = 1:3) %>%
+  mutate(
+    seg_un   = nvie_0,
+    seg_deux = ifelse(etape >= 2, gain_mi, 0),
+    seg_trois   = ifelse(etape >= 3, gain_ft, 0)
+  ) %>%
+  pivot_longer(
+    cols = c(seg_un, seg_deux, seg_trois),
+    names_to = "segment",
+    values_to = "valeur"
+  ) %>%
+  mutate(segment = factor(segment,
+                          levels = c("seg_trois", "seg_deux", "seg_un"),
+                          labels = c("Sans emploi",
+                                     "Gain mi-temps",
+                                     "Gain temps plein")))
+library(ggtext)
+
+labels_etapes <- c(
+  "1" = "<span style='color:#F4845F'>**Étape 1 : Niveau de vie sans emploi**</span>",
+  "2" = "<span style='color:#F4845F'>Étape 1 : Niveau de vie sans emploi</span><br><span style='color:#4C9BE8'>**Étape 2 : Le mi-temps au Smic apporte un gain de revenu**</span>",
+  "3" = "<span style='color:#F4845F'>Étape 1 : Niveau de vie sans emploi</span><br><span style='color:#4C9BE8'>Étape 2 : Le mi-temps au Smic apporte un gain de revenu</span><br><span style='color:#6DBF82'>**Étape 3 : Le temps plein au Smic améliore encore le niveau de vie**</span>"
+)
+
+graph_anim <- ggplot(base_anim) +
+  geom_col(
+    aes(x = config, y = valeur, fill = segment),
+    position = "stack",
+    width = 0.7
+  ) +
+  geom_vline(
+    data = separateurs,
+    aes(xintercept = x),
+    linetype = "dashed", color = "grey60", linewidth = 0.4
+  ) +
+  geom_hline(
+    data = seuils,
+    aes(yintercept = seuil, linetype = type),
+    color = "grey40", linewidth = 0.5
+  ) +
+  scale_fill_manual(values = couleurs_anim, name = NULL) +
+  scale_linetype_manual(
+    name = NULL,
+    values = c("Seuil de pauvreté (60 %)"        = "solid",
+               "Seuil de grande pauvreté (40 %)" = "dashed")
+  ) +
+  scale_y_continuous(limits = c(0, 2500)) +
+  scale_x_discrete(guide = guide_axis(n.dodge = 1)) +
+  labs(
+    title   = "{labels_etapes[closest_state]}",
+    x = NULL, y = NULL,
+    caption = "Source : législation avril 2024, maquette Sofi"
+  ) +
+  theme_ofce() +
+  theme(
+    plot.title      = element_markdown(size = 11, margin = margin(b = 10)),
+    axis.text.x     = element_text(size = 7.5),
+    legend.position = "bottom",
+    panel.border    = element_rect(colour = "grey", fill = "transparent",
+                                   linetype = "solid", linewidth = 0.2)
+  )
+  # ) +
+  # transition_states(
+  #   etape,
+  #   transition_length = 3,
+  #   state_length = 5
+  # ) +
+  # ease_aes("cubic-in-out")
+# 
+# animate(graph_anim,
+#         nframes = 480,
+#         fps = 20,
+#         width = 900,
+#         height = 500,
+#         renderer = gifski_renderer("graph_pm.gif"))
+```
+
+```{r}
+
+seuilpm <- 1312
+
+castyp <- readxl::read_xlsx("data/Sofi2026_cas_types_smic.xlsx", sheet = "TGE")
+
+base <- castyp %>%
+  mutate(
+    cas = case_when(
+      isocou == "isolé" ~ "Isolé",
+      isocou == "couple" & actconj == "Inactif" ~ "Conjoint sans revenu",
+      isocou == "couple" & actconj == "1 smic"  ~ "Conjoint au Smic",
+      isocou == "couple" & actconj == "Chômeur" ~ "Conjoint au chômage",
+      TRUE ~ "autre"
+    ),
+    emp = case_when(
+      Salaire == 0       ~ "Sans emploi",
+      Salaire == 699.35  ~ "Emploi à mi-temps au Smic",
+      Salaire == 1398.70 ~ "Emploi à temps plein au Smic",
+      TRUE ~ "autre"
+    )
+  ) %>%
+  filter(cas != "autre" & nbenf < 3 & emp != "autre") %>%
+  select(cas, nbenf, NVIE, emp) %>%
+  rename(montant = NVIE)
+
+base$emp   <- factor(base$emp,   levels = c("Sans emploi", "Emploi à mi-temps au Smic", "Emploi à temps plein au Smic"))
+base$cas   <- factor(base$cas,   levels = c("Isolé", "Conjoint sans revenu", "Conjoint au Smic", "Conjoint au chômage"))
+base$nbenf <- factor(base$nbenf, levels = c("0", "1", "2"))
+
+seuils <- data.frame(
+  seuil = c(seuilpm, seuilpm * 4 / 6),
+  type  = c("Seuil de pauvreté (60 %)", "Seuil de grande pauvreté (40 %)")
+)
+
+couleurs_emp <- c(
+  "Sans emploi"                  = "#E63946",
+  "Emploi à mi-temps au Smic"    = "#F4A261",
+  "Emploi à temps plein au Smic" = "#2A9D8F"
+)
+
+
+
+```
+
+```{r}
+
+
+seuilpm <- 1312
+
+castyp <- readxl::read_xlsx("data/Sofi2026_cas_types_smic.xlsx", sheet = "TGE")
+
+base <- castyp %>%
+  mutate(
+    cas = case_when(
+      isocou == "isolé" ~ "Isolé",
+      isocou == "couple" & actconj == "Inactif" ~ "Conjoint sans revenu",
+      isocou == "couple" & actconj == "1 smic"  ~ "Conjoint au Smic",
+      isocou == "couple" & actconj == "Chômeur" ~ "Conjoint au chômage",
+      TRUE ~ "autre"
+    ),
+    emp = case_when(
+      Salaire == 0       ~ "Sans emploi",
+      Salaire == 699.35  ~ "Emploi à mi-temps au Smic",
+      Salaire == 1398.70 ~ "Emploi à temps plein au Smic",
+      TRUE ~ "autre"
+    )
+  ) %>%
+  filter(cas != "autre" & nbenf < 3 & emp != "autre") %>%
+  select(cas, nbenf, NVIE, emp) %>%
+  rename(montant = NVIE)
+
+base$emp   <- factor(base$emp,   levels = c("Sans emploi", "Emploi à mi-temps au Smic", "Emploi à temps plein au Smic"))
+base$cas   <- factor(base$cas,   levels = c("Isolé", "Conjoint sans revenu", "Conjoint au Smic", "Conjoint au chômage"))
+base$nbenf <- factor(base$nbenf, levels = c("0", "1", "2"))
+
+seuils <- data.frame(
+  seuil = c(seuilpm, seuilpm * 4 / 6),
+  type  = c("Seuil de pauvreté (60 %)", "Seuil de grande pauvreté (40 %)")
+)
+
+couleurs_emp <- c(
+  "Sans emploi"                  = "#E63946",
+  "Emploi à mi-temps au Smic"    = "#F4A261",
+  "Emploi à temps plein au Smic" = "#2A9D8F"
+)
+
+base_anim |> ggplot(aes(x= cas, y = nvie_mi, fill = segment)) + 
+  geom_col() +
+  theme_ofce()
+
+# ── Construction des 3 scènes cumulatives ─────────────────────────────────────
+# Chaque scène contient TOUTES les barres déjà figées + la nouvelle qui arrive
+# "scene" est la variable de transition
+
+scene1 <- base %>% filter(emp == "Sans emploi") %>%
+  mutate(scene = 1, alpha_val = 1)
+
+scene2 <- base %>%
+  mutate(
+    scene     = 2,
+    alpha_val = ifelse(emp == "Emploi à mi-temps au Smic", 1, 1),
+    # à la scène 2, "Sans emploi" est figé, "Mi-temps" arrive
+    montant_anim = ifelse(emp == "Emploi à mi-temps au Smic", montant, montant)
+  ) %>%
+  filter(emp %in% c("Sans emploi", "Emploi à mi-temps au Smic"))
+
+scene3 <- base %>%
+  mutate(scene = 3, alpha_val = 1) # toutes les 3 barres visibles
+
+data_anim <- bind_rows(scene1, scene2, scene3) %>%
+  mutate(scene = factor(scene,
+                        labels = c("Sans emploi",
+                                   "→ Mi-temps au Smic",
+                                   "→ Temps plein au Smic")))
+
+# ── Graphique ──────────────────────────────────────────────────────────────────
+graph_anim <- ggplot(data_anim,
+                     aes(x = nbenf, y = montant, fill = emp,
+                         group = interaction(cas, nbenf, emp))) +
+  
+  geom_col(position = "dodge", width = 0.7) +
+  
+  geom_text(
+    aes(label = round(montant, 0)),
+    position = position_dodge(width = 0.7),
+    vjust = -0.4, size = 2.8
+  ) +
+  
+  geom_hline(
+    data = seuils,
+    aes(yintercept = seuil, linetype = type),
+    color = "grey40", linewidth = 0.5,
+    inherit.aes = FALSE
+  ) +
+  
+  facet_wrap(~ cas, nrow = 1) +
+  scale_y_continuous(limits = c(0, 2700)) +
+  scale_fill_manual(values = couleurs_emp) +
+  scale_linetype_manual(
+    values = c(
+      "Seuil de pauvreté (60 %)"        = "solid",
+      "Seuil de grande pauvreté (40 %)" = "dashed"
+    )
+  ) +
+  labs(
+    title   = "Niveau de vie avec prime d'activité — {closest_state}",
+    fill    = NULL,
+    linetype = NULL,
+    x       = "Nombre d'enfants",
+    y       = "Niveau de vie mensuel (€)",
+    caption = "Législation avril 2026 · Maquette Sofi"
+  ) +
+  guides(fill = guide_legend(nrow = 1)) +
+  theme_minimal(base_size = 11) +
+  theme(
+    legend.position = "bottom",
+    panel.border    = element_rect(colour = "grey", fill = "transparent",
+                                   linetype = "solid", linewidth = 0.2),
+    plot.title      = element_text(face = "bold", size = 13),
+    strip.text      = element_text(size = 9)
+  ) +
+  
+  # ── Transition : chaque scène arrive depuis 0, les précédentes restent ────
+  transition_states(
+    scene,
+    transition_length = 10,  # lent
+    state_length      = 6,   # pause sur chaque état
+    wrap              = FALSE # ne repart PAS au début à la fin
+  ) +
+  ease_aes('cubic-in-out') +
+  enter_grow()  # ← les nouvelles barres partent de 0 à chaque scène
+
+# ── Rendu ──────────────────────────────────────────────────────────────────────
+animate(
+  graph_anim,
+  nframes   = 350,
+  fps       = 20,
+  width     = 1100,
+  height    = 520,
+  end_pause = 60    # pause 3 sec à la fin sur les 3 couleurs
+)
+
+anim_save("niveau_vie_course.gif")
+```
+
+The `echo: false` option disables the printing of code (only output is displayed).

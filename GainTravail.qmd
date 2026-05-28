@@ -1,0 +1,149 @@
+---
+title: "GainTravail"
+format: html
+editor: visual
+---
+
+```{r}
+library(ofce)
+ofce::init_qmd()
+library(ggiraph)
+library(RColorBrewer)
+library(viridis)
+library(ggsci)
+library(quarto)
+library(readxl)
+library(glue)
+library(rsdmx) 
+library(gganimate)
+library(tidyverse)
+library(ggplot2)
+library(gganimate)
+library(ggtext)
+
+if(knitr::is_html_output()) 
+  update_theme(text = element_text(size = 10)) else  
+    update_theme(text = element_text(size = 8))
+```
+
+```{r}
+
+seuilpm=1312
+castyp <- readxl::read_xlsx("data/TGE.xlsx", sheet = "TGE")
+base<-castyp %>% 
+  mutate(
+    cas = case_when(isocou=="isolé" ~ "Isolé",
+                    isocou=="couple" & actconj=="Inactif" ~ "conjoint sans revenu",
+                    isocou=="couple" & actconj=="1 smic" ~ "conjoint au Smic",
+                    isocou=="couple" & actconj=="Chômeur" ~ "conjoint au chômage", 
+                    TRUE ~ "autre"),
+    emp=case_when(
+      Salaire == 0 ~ "Sans emploi",
+      Salaire == 721.555 ~ "Mi-temps",
+      Salaire == 1443.11 ~ "Temps plein",
+      TRUE~"autre"),
+  ) %>% 
+  filter(cas != "autre" & nbenf<3 & emp !="autre") %>% 
+  select(cas, nbenf, GainNvie,emp)
+
+base$emp <- factor(base$emp, levels = c("Temps plein", "Mi-temps", "Sans emploi"))
+
+base$cas <- factor(base$cas, levels = c("Isolé", "conjoint sans revenu", "conjoint au Smic","conjoint au chômage"))
+
+base$nbenf <- factor(base$nbenf, levels = c("0", "1", "2")) 
+
+seuils <- data.frame(
+  seuil = c(seuilpm, seuilpm*4/6),
+  type = c("Seuil de pauvreté (60 %)", "Seuil de grande pauvreté (40 %)")
+)
+
+base <- base %>%
+  mutate(config = paste0(
+    case_when(
+      cas == "Isolé"                ~ "Isolé",
+      cas == "conjoint sans revenu" ~ "Conjoint\nsans revenu",
+      cas == "conjoint au Smic"     ~ "Conjoint\nau Smic",
+      cas == "conjoint au chômage"  ~ "Conjoint\nau chômage"
+    ),
+    "\n", nbenf, " enf."
+  ))
+
+base$config <- factor(base$config, levels = unique(base$config[order(base$cas, base$nbenf)]))
+
+couleurs <- c(
+  "Temps plein" = "#7D9DB5",
+  "Mi-temps"    = "#E8A838",
+  "Sans emploi"      = "#E8703A"
+)
+
+separateurs <- data.frame(x = c(3.5, 6.5, 9.5))
+
+
+titre <- paste0(
+  "Les ménages <span style='color:#E8703A'>**sans emploi**</span> sont systématiquement sous le seuil de pauvreté<br>",
+  "Le travail paie, même à <span style='color:#E8A838'>**mi-temps**</span> ;<br> ", "Le <span style='color:#4A7A96'>**temps plein**</span> procure ne permet pas toujours de sortir de la pauvreté"
+)
+
+
+```
+
+```{r}
+
+graph_pm <- ggplot() +
+  geom_vline(
+    data = separateurs,
+    aes(xintercept = x),
+    linetype = "dashed", color = "grey60", linewidth = 0.4   #barres verticales
+  ) +
+  geom_col(
+    data = base,
+    aes(
+      x       = config,
+      y       = round(GainNvie, 0),
+      fill    = emp,
+      tooltip = paste0("<b>", emp, "</b><br>",
+                       "Niveau de vie : ", round(GainNvie, 0), " €<br>",
+                       "Enfants : ", nbenf),
+      data_id = paste(config, emp)
+    ),
+    position = "stack",
+    width    = 0.7
+  ) +
+  geom_hline(
+    data = seuils,
+    aes(yintercept = seuil, linetype = type),
+    color = "grey40", linewidth = 0.5
+  ) +
+  scale_fill_manual(values = couleurs, name = NULL) +
+  scale_linetype_manual(
+    name   = NULL,
+    values = c("Seuil de pauvreté (60 %)" = "solid",
+               "Seuil de grande pauvreté (40 %)" = "dashed")
+  ) +
+  scale_y_continuous(limits = c(0, 2500)) +
+  scale_x_discrete(guide = guide_axis(n.dodge = 2)) + 
+  labs(
+    x = NULL, y = NULL,
+    caption = "Source : législation avril 2026, maquette Sofi"
+  ) +
+  theme_ofce() +
+  theme(
+    axis.text.x     = element_text(size = 6),
+    legend.position = "bottom",
+    panel.border    = element_rect(colour = "grey", fill = "transparent",
+                                   linetype = "solid", linewidth = 0.2)
+  )
+
+
+graph_pm <- graph_pm +
+  labs(title = titre) +
+  theme(
+    plot.title = element_markdown(size = 11),
+    legend.position = "none"  
+  )
+
+girafy(graph_pm)
+
+
+ggsave("GraphGain.png", plot = graph_pm)
+```
