@@ -1,15 +1,14 @@
 ---
-title: "GainTravail"
+title: ""
 format: html
 editor: visual
 ---
 
-```{r}
+```{r echo=FALSE}
 library(ofce)
 ofce::init_qmd()
 library(ggiraph)
 library(RColorBrewer)
-library(viridis)
 library(ggsci)
 library(quarto)
 library(readxl)
@@ -20,37 +19,44 @@ library(tidyverse)
 library(ggplot2)
 library(gganimate)
 library(ggtext)
+library(htmlwidgets)
 
 if(knitr::is_html_output()) 
   update_theme(text = element_text(size = 10)) else  
     update_theme(text = element_text(size = 8))
 ```
 
-```{r}
+```{r echo=FALSE}
 
-seuilpm=1312
+seuilpm=1339.1
 castyp <- readxl::read_xlsx("data/TGE.xlsx", sheet = "TGE")
 base<-castyp %>% 
   mutate(
     cas = case_when(isocou=="isolé" ~ "Isolé",
-                    isocou=="couple" & actconj=="Inactif" ~ "conjoint sans revenu",
-                    isocou=="couple" & actconj=="1 smic" ~ "conjoint au Smic",
-                    isocou=="couple" & actconj=="Chômeur" ~ "conjoint au chômage", 
+                    isocou=="couple" & actconj=="Inactif" ~ "Conjoint sans revenu",
+                    isocou=="couple" & actconj=="1 smic" ~ "Conjoint salarié au Smic",
+                    isocou=="couple" & actconj=="Chômeur" ~ "Conjoint au chômage", 
                     TRUE ~ "autre"),
     emp=case_when(
       Salaire == 0 ~ "Sans emploi",
       Salaire == 721.555 ~ "Mi-temps",
       Salaire == 1443.11 ~ "Temps plein",
       TRUE~"autre"),
+    enf=case_when(nbenf==0 ~ "sans enfant",
+                  nbenf==1 ~ "1 enfant",
+                  nbenf==2 ~ "2 enfants",
+                  TRUE ~"3 enfants")
   ) %>% 
-  filter(cas != "autre" & nbenf<3 & emp !="autre") %>% 
-  select(cas, nbenf, GainNvie,emp)
+    filter(cas != "autre" & nbenf<3 & emp !="autre") %>% 
+  select(cas, nbenf, NVIE, GainNvie,emp,enf)
 
 base$emp <- factor(base$emp, levels = c("Temps plein", "Mi-temps", "Sans emploi"))
 
-base$cas <- factor(base$cas, levels = c("Isolé", "conjoint sans revenu", "conjoint au Smic","conjoint au chômage"))
+base$cas <- factor(base$cas, levels = c("Isolé", "Conjoint sans revenu", "Conjoint au chômage", "Conjoint salarié au Smic"))
 
-base$nbenf <- factor(base$nbenf, levels = c("0", "1", "2")) 
+#base$nbenf <- factor(base$nbenf, levels = c("0", "1", "2")) 
+
+base$enf <- factor(base$enf, levels = c("sans enfant", "1 enfant", "2 enfants","3 enfants")) 
 
 seuils <- data.frame(
   seuil = c(seuilpm, seuilpm*4/6),
@@ -60,55 +66,59 @@ seuils <- data.frame(
 base <- base %>%
   mutate(config = paste0(
     case_when(
-      cas == "Isolé"                ~ "Isolé",
-      cas == "conjoint sans revenu" ~ "Conjoint\nsans revenu",
-      cas == "conjoint au Smic"     ~ "Conjoint\nau Smic",
-      cas == "conjoint au chômage"  ~ "Conjoint\nau chômage"
+      cas == "Isolé"                ~ "Isolé ",
+      cas == "Conjoint sans revenu" ~ "Conjoint sans revenu ",
+      cas == "Conjoint salarié au Smic"     ~ "Conjoint salarié au Smic ",
+      cas == "Conjoint au chômage"  ~ "Conjoint au chômage "
     ),
-    "\n", nbenf, " enf."
+    enf
   ))
 
 base$config <- factor(base$config, levels = unique(base$config[order(base$cas, base$nbenf)]))
 
 couleurs <- c(
-  "Temps plein" = "#7D9DB5",
-  "Mi-temps"    = "#E8A838",
-  "Sans emploi"      = "#E8703A"
+  "Temps plein" = "#5DCAA5",
+  "Mi-temps"    = "#8FA8B8",
+  "Sans emploi"      = "#F0997B"
 )
 
 separateurs <- data.frame(x = c(3.5, 6.5, 9.5))
 
 
 titre <- paste0(
-  "Les ménages <span style='color:#E8703A'>**sans emploi**</span> sont systématiquement sous le seuil de pauvreté<br>",
-  "Le travail paie, même à <span style='color:#E8A838'>**mi-temps**</span> ;<br> ", "Le <span style='color:#4A7A96'>**temps plein**</span> procure ne permet pas toujours de sortir de la pauvreté"
+  "**Niveau de vie selon heures travaillées: l'emploi paie mais ne permet pas toujours de sortir de la pauvreté**<br> <br>",
+  "Les ménages <span style='color:#F0997B'>**sans emploi**</span> sont systématiquement sous le seuil de pauvreté ;<br>",
+  "Le travail paie, même à <span style='color:#8FA8B8'>**mi-temps**</span> ;<br>",
+  "Le <span style='color:#5DCAA5'>**temps plein**</span> ne permet pas toujours de sortir de la pauvreté."
 )
 
 
 ```
 
-```{r}
+```{r echo=FALSE}
 
 graph_pm <- ggplot() +
-  geom_vline(
-    data = separateurs,
-    aes(xintercept = x),
-    linetype = "dashed", color = "grey60", linewidth = 0.4   #barres verticales
-  ) +
-  geom_col(
+  # geom_vline(
+  #   data = separateurs,
+  #   aes(xintercept = x),
+  #   linetype = "dashed", color = "grey60", linewidth = 0.4   #barres verticales
+  # ) +
+  geom_col_interactive(
     data = base,
     aes(
-      x       = config,
+      x       = enf,
       y       = round(GainNvie, 0),
       fill    = emp,
-      tooltip = paste0("<b>", emp, "</b><br>",
-                       "Niveau de vie : ", round(GainNvie, 0), " €<br>",
-                       "Enfants : ", nbenf),
+      tooltip = paste0("<b>", config, "</b><br>",
+                        emp, "<br>",
+                       "Niveau de vie : ", round(NVIE, 0), " €"
+                       ),
       data_id = paste(config, emp)
     ),
     position = "stack",
     width    = 0.7
   ) +
+  facet_wrap(~ cas)+
   geom_hline(
     data = seuils,
     aes(yintercept = seuil, linetype = type),
@@ -117,18 +127,15 @@ graph_pm <- ggplot() +
   scale_fill_manual(values = couleurs, name = NULL) +
   scale_linetype_manual(
     name   = NULL,
-    values = c("Seuil de pauvreté (60 %)" = "solid",
-               "Seuil de grande pauvreté (40 %)" = "dashed")
+    values = c("Seuil de pauvreté (60 %)" = "solid"
+               )
   ) +
   scale_y_continuous(limits = c(0, 2500)) +
-  scale_x_discrete(guide = guide_axis(n.dodge = 2)) + 
-  labs(
-    x = NULL, y = NULL,
-    caption = "Source : législation avril 2026, maquette Sofi"
-  ) +
   theme_ofce() +
   theme(
-    axis.text.x     = element_text(size = 6),
+    #strip.placement     = "inside",
+    #strip.background    = "element_blank()",
+    strip.text          = element_text(hjust = 0, vjust = 1, size = 10, color = "grey40"),
     legend.position = "bottom",
     panel.border    = element_rect(colour = "grey", fill = "transparent",
                                    linetype = "solid", linewidth = 0.2)
@@ -138,12 +145,46 @@ graph_pm <- ggplot() +
 graph_pm <- graph_pm +
   labs(title = titre) +
   theme(
-    plot.title = element_markdown(size = 11),
-    legend.position = "none"  
-  )
+    plot.title = element_markdown(size = 9),
+    plot.caption = element_textbox_simple(hjust = 0, size = 7, color = "grey40",margin = margin(t = 10) ),    legend.position = "none"
+    )
 
-girafy(graph_pm)
+annotation_seuil <- data.frame(
+  cas   = factor("Conjoint sans revenu", levels = levels(base$cas)),
+  x     = Inf,
+  y     = seuils$seuil[seuils$type == "Seuil de pauvreté (60 %)"] + 150,
+  label = "**Seuil de pauvreté (60 %)**"
+)
+
+ graph_pm <- graph_pm +
+   geom_richtext(
+     data        = annotation_seuil,
+     aes(x = x, y = y, label = label),
+     hjust       = 1.05,
+     size        = 3.5,
+     color       = "grey40",
+     fill        = NA,
+     label.color = NA
+   )
+
+ graph_pm <- graph_pm +
+   labs(
+     title   = titre,
+     x = NULL,
+     y = "niveau de vie",
+     caption = "Lecture : Les barres représentent le niveau de vie en euros par unité de consommation après transferts lorsque l'individu est sans emploi, à mi-temps et à temps plein au Smic.<br>Source : législation avril 2026, maquette Sofi.<br>Note : le conjoint au chômage a une allocation au niveau du Smic."
+     )
 
 
-ggsave("GraphGain.png", plot = graph_pm)
+ graphgain <- girafe(
+   ggobj      = graph_pm,
+   width_svg  = 8,
+   height_svg = 6   # augmenter si le caption est encore coupé
+ )
+
+graphgain
+
+saveWidget(graphgain, "GraphGain.html", selfcontained = FALSE)
+
+
 ```

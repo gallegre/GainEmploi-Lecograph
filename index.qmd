@@ -35,7 +35,7 @@ if(knitr::is_html_output())
 
 seuilpm=1312
 
-castyp <- readxl::read_xlsx("data/Sofi2026_cas_types_smic.xlsx", sheet = "TGE")
+castyp <- readxl::read_xlsx("data/TEG.xlsx", sheet = "TGE")
 
 base<-castyp %>% 
   mutate(
