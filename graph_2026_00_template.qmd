@@ -1,8 +1,8 @@
 ---
 title: "Template du graphique de la semaine" # titre du graphique ici
 author:
-  - name: Prénom Nom
-    email: "prenom.nom@sciencespo.fr"
+  - name: Guillaume Allègre
+    email: "guillaume.allegre@sciencespo.fr"
     affiliation: OFCE, Sciences Po Paris
     affiliation-url: "http://www.ofce.fr"
     
@@ -41,6 +41,7 @@ format:
 
 library(tidyverse)
 library(ofce)
+library(svglite)
 
 ofce::init_qmd("rinit_gow.r")
 

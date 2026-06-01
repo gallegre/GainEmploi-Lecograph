@@ -1,0 +1,243 @@
+---
+title: "Niveau de vie selon heures travaillées: l'emploi paie mais ne permet pas toujours de sortir de la pauvreté" # titre du graphique ici
+author:
+  - name: Guillaume Allègre 
+    email: "guillaume.allegre@sciencespo.fr"
+    affiliation: OFCE, Sciences Po Paris
+    affiliation-url: "http://www.ofce.fr"
+  - name: Muriel Pucci Porte
+    email: "muriel.pucci@gmail.com"
+    affiliation: CES, Université Paris 1 et OFCE, Sciences Po Paris
+    affiliation-url: "http://www.ofce.fr"
+    
+description: "Les ménages sans emploi sont systématiquement sous le seuil de pauvreté monétaire à 60%. Le travail augmente le niveau de vie dans toutes les configurations familiales, même pour un emploi à mi-temps. Le temps-plein ne permet pas toujours de dépasser le seuil de pauvreté monétaire."
+
+
+date: 2026-06-08 # Date de publication 
+categories: ["Emploi", "Protection sociale"] # pour voir la liste des mots clés disponibles, taper ofce::keywords 
+
+extraref:  # Voir aussi (optionnel)
+  - texte: "La reprise d’emploi est-elle toujours rémunératrice ?" ## Texte 1 à afficher
+    lien:   "https://sciencespo.hal.science/OFCE/hal-05391663v1" ## lien 1 vers le texte
+  - texte: "Un foyer qui travaille gagne plus qu’un foyer qui vit d’aides sociales" ## Texte 2 à afficher
+    lien:   "https://www.google.com/url?sa=t&source=web&rct=j&opi=89978449&url=https://www.ofce.sciences-po.fr/blog2024/fr/2025/20251219_GAMP/20251219_GAMP.fr.pdf" ## lien 2 vers le texte
+    
+urlblog: "https://ofce.github.io/GraphOftheWeek_Relecture/relecture/Gain_Travail.html" ## pour le pdf, s'ajuste tout seul au moment de la production
+
+nb: 99 ##voir quel numéro avec Anissa
+
+gow: true 
+
+format: html
+
+---
+
+```{r}
+#| label: setup
+#| echo: false
+#| message: false
+#| warning: false
+
+## NE PAS SUPPRIMER
+## éventuellement ajouter des librairies
+library(tidyverse)
+library(ofce)
+library(ggiraph)
+library(readxl)
+library(ggtext)
+library(htmlwidgets)
+
+ofce::init_qmd("rinit_gow.r")
+```
+
+
+
+```{r}
+#| label: Chargement des données et autres outils
+
+seuilpm <- 1339.1
+
+castyp <- readxl::read_xlsx("data/TGE.xlsx", sheet = "TGE")
+
+base <- castyp %>%
+  mutate(
+    cas = case_when(
+      isocou == "isolé"                              ~ "Isolé",
+      isocou == "couple" & actconj == "Inactif"     ~ "Conjoint sans revenu",
+      isocou == "couple" & actconj == "1 smic"      ~ "Conjoint salarié au Smic",
+      isocou == "couple" & actconj == "Chômeur"     ~ "Conjoint au chômage",
+      TRUE                                           ~ "autre"
+    ),
+    emp = case_when(
+      Salaire == 0       ~ "Sans emploi",
+      Salaire == 721.555 ~ "Mi-temps",
+      Salaire == 1443.11 ~ "Temps plein",
+      TRUE               ~ "autre"
+    ),
+    enf = case_when(
+      nbenf == 0 ~ "sans enfant",
+      nbenf == 1 ~ "1 enfant",
+      nbenf == 2 ~ "2 enfants",
+      TRUE       ~ "3 enfants"
+    )
+  ) %>%
+  filter(cas != "autre" & nbenf < 3 & emp != "autre") %>%
+  select(cas, nbenf, NVIE, GainNvie, emp, enf)
+
+base$emp <- factor(base$emp, levels = c("Temps plein", "Mi-temps", "Sans emploi"))
+base$cas <- factor(base$cas, levels = c("Isolé", "Conjoint sans revenu", "Conjoint au chômage", "Conjoint salarié au Smic"))
+base$enf <- factor(base$enf, levels = c("sans enfant", "1 enfant", "2 enfants", "3 enfants"))
+
+base <- base %>%
+  mutate(config = paste0(
+    case_when(
+      cas == "Isolé"                    ~ "Isolé ",
+      cas == "Conjoint sans revenu"     ~ "Conjoint sans revenu ",
+      cas == "Conjoint salarié au Smic" ~ "Conjoint salarié au Smic ",
+      cas == "Conjoint au chômage"      ~ "Conjoint au chômage "
+    ),
+    enf
+  ))
+
+base$config <- factor(base$config, levels = unique(base$config[order(base$cas, base$nbenf)]))
+
+seuils <- data.frame(
+  seuil = c(seuilpm, seuilpm * 4 / 6),
+  type  = c("Seuil de pauvreté (60 %)", "Seuil de grande pauvreté (40 %)")
+)
+
+couleurs <- c(
+  "Temps plein" = "#5DCAA5",
+  "Mi-temps"    = "#8FA8B8",
+  "Sans emploi" = "#F0997B"
+)
+```
+
+
+
+```{r}
+#| label: script graphique
+#| fig-asp: 0.85
+
+titre_qmd <- rmarkdown::metadata$title
+
+annotation_seuil <- data.frame(
+  cas   = factor("Conjoint sans revenu", levels = levels(base$cas)),
+  x     = Inf,
+  y     = seuils$seuil[seuils$type == "Seuil de pauvreté (60 %)"] + 150,
+  label = "**Seuil de pauvreté (60 %)**"
+)
+
+g <- ggplot() +
+  geom_col_interactive(
+    data = base,
+    aes(
+      x       = enf,
+      y       = round(GainNvie, 0),
+      fill    = emp,
+      tooltip = paste0("<b>", config, "</b><br>",
+                       emp, "<br>",
+                       "Niveau de vie : ", round(NVIE, 0), " €"),
+      data_id = paste(config, emp)
+    ),
+    position = "stack",
+    width    = 0.7
+  ) +
+  facet_wrap(~ cas) +
+  geom_hline(
+    data = seuils,
+    aes(yintercept = seuil, linetype = type),
+    color = "grey40", linewidth = 0.5
+  ) +
+  geom_richtext(
+    data        = annotation_seuil,
+    aes(x = x, y = y, label = label),
+    hjust       = 1.05,
+    size        = 3.5,
+    color       = "grey40",
+    fill        = NA,
+    label.color = NA
+  ) +
+  scale_fill_manual(values = couleurs, name = NULL) +
+  scale_linetype_manual(
+    name   = NULL,
+    values = c("Seuil de pauvreté (60 %)" = "solid")
+  ) +
+  scale_y_continuous(limits = c(0, 2500)) +
+  labs(
+    title    = titre_qmd,
+    subtitle = paste0(
+      "Les ménages <span style='color:#F0997B'>**sans emploi**</span> sont systématiquement sous le seuil de pauvreté.  <br> ",
+      "Le travail paie, même à <span style='color:#8FA8B8'>**mi-temps**</span>. <br> ",
+      "Le <span style='color:#5DCAA5'>**temps plein**</span> ne permet pas toujours de sortir de la pauvreté.<br> "
+    ),
+    x = NULL,
+    y = "Niveau de vie (€/UC)"
+  ) +
+  theme(
+    strip.text      = element_text(hjust = 0, vjust = 1, size = 10, color = "grey40"),
+    legend.position = "none",
+    panel.border    = element_rect(colour = "grey", fill = "transparent",
+                                   linetype = "solid", linewidth = 0.2),
+    plot.subtitle = element_textbox_simple(size = 8)
+  ) +
+  ofce_caption(
+    lecture = "Les barres représentent le niveau de vie en euros par unité de consommation après transferts lorsque l'individu est sans emploi, à mi-temps et à temps plein au Smic.",
+    note = "Le conjoint au chômage a une allocation de retour à l'emploi au niveau du Smic." ,
+    source = "Maquette socio-fiscale Sofi, législation avril 2026 (https://github.com/murielpucci/SOFI)" ) +
+  
+  ofce::licence_auteur("Guillaume Allègre et Muriel Pucci Porte")
+
+ofce::girafy(g)
+
+
+saveWidget(g, "GraphGainT.html", selfcontained = FALSE)
+
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+:::: {.content-visible when-format="html"}
+
+```{r}
+#| fig-asp: 0.85
+
+## Si besoin mettre ici la version du graphique que pour un rendu html
+```
+
+::::
+
+
+:::: {.content-visible unless-format="html"}
+
+```{r}
+#| fig-asp: 0.85
+
+## Si besoin mettre ici la version du graphique pour le rendu pdf
+```
+
+::::
