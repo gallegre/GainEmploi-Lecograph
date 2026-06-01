@@ -1,0 +1,128 @@
+---
+title: "Template du graphique de la semaine" # titre du graphique ici
+author:
+  - name: Prénom Nom
+    email: "prenom.nom@sciencespo.fr"
+    affiliation: OFCE, Sciences Po Paris
+    affiliation-url: "http://www.ofce.fr"
+    
+description: "Description en moins de 295 caractères"
+
+date: 2026-12-31 # Date de publication 
+categories: ["mot-clé 1", "mot-clé 2"] # pour voir la liste des mots clés disponibles, taper ofce::keywords 
+
+extraref:  # Voir aussi (optionnel)
+  - texte: "ref 1" ## Texte 1 à afficher
+    lien:   "https:://ref1.org" ## lien 1 vers le texte
+  - texte: "ref2 " ## Texte 2 à afficher
+    lien:   "https:://ref1.org" ## lien 2 vers le texte
+    
+urlblog: "https://ofce.github.io/GraphOftheWeek_Relecture/relecture/nom_du_qmd.html" ## pour le pdf, s'ajuste tout seul au moment de la production
+
+nb: 99 ##voir quel numéro avec Anissa
+
+gow: true 
+
+format: 
+  gow-html: default
+  gow-typst: default
+  
+---
+
+```{r}
+#| label: setup
+#| echo: false
+#| message: false
+#| warning: false
+
+## NE PAS SUPPRIMER
+## éventuellement ajouter des librairies
+# Routine for initializing basic options. Loading standard libraries.
+
+library(tidyverse)
+library(ofce)
+
+ofce::init_qmd("rinit_gow.r")
+
+```
+
+
+
+```{r}
+#| label: Chargement des données et autres outils
+
+## mettre ici le code pour charger les données, les transformer ainsi que les outils type palette de couleurs, tooltips etc..
+data <- iris
+
+palette_iris = c("#CD8C95", "#CD96CD", "#8968CD")
+```
+
+
+```{r}
+#| label: script graphique
+#| fig-asp: 0.85
+
+## Ce chunk sert à créer le graphique
+## 
+## Notes : le repo implique par défaut le theme_ofce() ainsi que d'autres options, toute modification du theme est à apporter avec un fonction theme()
+## 
+## Quelques éléments à ne pas oublier "
+##
+##  - ofce_caption()
+##  - licence_auteur()
+##  - scale_ofce_date() si l'axe des abcisses représente une dimension temporelle
+##  - le titre reprend le titre du qmd (ie dans le yaml)
+##  - le ratio du plot est fixe à 0.85
+
+titre_qmd <- rmarkdown::metadata$title  ## Permet de reprendre le titre du qmd
+
+
+g <- data |> ggplot(aes(x = Sepal.Length,y = Petal.Length)) +
+  
+  geom_point_interactive(aes(color = Species , size = Petal.Width , tooltip = Petal.Width), shape = 8) +
+  
+  labs(title = titre_qmd , 
+       subtitle = "Réalisé par XXXX XXXX" ) +
+  
+  scale_color_manual(values = palette_iris) +
+  
+  theme()+ ## le theme ofce s'appliquera automatiquement, tous les changements à la marge doivent être inscrits via la fonction theme()
+  
+  ofce_caption(
+    lecture = "Note sur comment lire le graphique",
+    note = "Autres notes" ,
+    source = "Les sources des donnéees" ) +
+  
+  ofce::licence_auteur("xxxx xxxx")
+  
+
+ofce::girafy(g) ## ofce::girafy() gère la version statique comme interactive du graphique
+
+
+```
+
+
+
+
+:::: {.content-visible when-format="html"}
+
+```{r}
+#| fig-asp: 0.85
+
+## Si besoin mettre ici la version du graphique que pour un rendu html
+```
+
+::::
+
+
+:::: {.content-visible unless-format="html"}
+
+```{r}
+#| fig-asp: 0.85
+
+## Si besoin mettre ici la version du graphique pour le rendu pdf
+```
+
+::::
+
+
